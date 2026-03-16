@@ -30,28 +30,53 @@ export function calcGap(logged: Record<Pillar, number>, medal: MedalLevel): Reco
   };
 }
 
-/** Student progress status */
+/**
+ * Student progress status.
+ * IMPORTANT: returns 'no_data' when logEntryCount === 0.
+ * Never returns 'on_track' for a student who has logged nothing.
+ */
 export function calcStatus(
   logged: Record<Pillar, number>,
   velocity: Record<Pillar, number>,
   medal: MedalLevel,
-  targetDate: string,
+  targetDate: string | null,
+  logEntryCount: number,
 ): StudentStatus {
+  // Rule: no log entries → no_data (never show on_track with zero logs)
+  if (logEntryCount === 0) return 'no_data';
+
+  // No target date set
+  if (!targetDate) return 'no_target';
+
   const req = MEDAL_REQUIREMENTS[medal];
-  const weeksLeft = Math.max(0,
+  const weeksLeft = Math.max(1,
     (new Date(targetDate).getTime() - Date.now()) / (7 * 24 * 60 * 60 * 1000),
   );
-  if (weeksLeft <= 0) return 'complete';
+
+  // Check if all requirements are met
+  const allComplete = (['VPS', 'PD', 'PF', 'EE'] as Pillar[]).every(
+    (p) => logged[p] >= req[p],
+  );
+  if (allComplete) return 'complete';
 
   let worst: StudentStatus = 'on_track';
   for (const p of ['VPS', 'PD', 'PF', 'EE'] as Pillar[]) {
     const gap = Math.max(0, req[p] - logged[p]);
     if (gap === 0) continue;
     const needed = gap / weeksLeft;
-    if (velocity[p] === 0) return 'behind';
+    if (velocity[p] === 0) { worst = 'behind'; continue; }
     const ratio = velocity[p] / needed;
     if (ratio < 0.7) worst = 'behind';
     else if (ratio < 1 && worst !== 'behind') worst = 'at_risk';
   }
   return worst;
+}
+
+/** Overall progress percentage across all pillars (0–100) */
+export function calcOverallProgress(logged: Record<Pillar, number>, medal: MedalLevel): number {
+  const req = MEDAL_REQUIREMENTS[medal];
+  const totalLogged   = logged.VPS + logged.PD + logged.PF + logged.EE;
+  const totalRequired = req.VPS + req.PD + req.PF + req.EE;
+  if (totalRequired === 0) return 0;
+  return Math.min(100, Math.round((totalLogged / totalRequired) * 100));
 }
